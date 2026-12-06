@@ -1,0 +1,1676 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Minha Casa — Painel Casa Autônoma ESP32</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Fonte Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            brandPurple: '#5E35B1',
+            brandPurpleDark: '#4527A0',
+            sensorBlue: '#3B69B1',
+            sensorRed: '#D32F2F',
+            sensorGreen: '#388E3C',
+            limitGreen: '#2E7D32',
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    /* Remove setas nativas dos inputs numéricos para usar os botões personalizados fiéis ao desenho */
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type="number"] {
+      -moz-appearance: textfield;
+    }
+
+    /* Animação suave para modais e notificações toast */
+    @keyframes fadeInScale {
+      from {
+        opacity: 0;
+        transform: scale(0.96) translateY(6px);
+      }
+      to {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+      }
+    }
+    .animate-modal {
+      animation: fadeInScale 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+  </style>
+</head>
+<body class="bg-white text-gray-900 font-sans antialiased min-h-screen flex flex-col selection:bg-purple-100 selection:text-purple-900">
+
+  <!-- ===================================================================== -->
+  <!-- 1. CABEÇALHO SUPERIOR FIXO (FUNDO ROXO #5E35B1, SEM MARGENS LATERAIS) -->
+  <!-- ===================================================================== -->
+  <header class="sticky top-0 z-30 w-full h-16 bg-[#5E35B1] text-white shadow-sm flex items-center justify-between px-4 sm:px-8">
+    <!-- Título à esquerda com edição rápida do nome da residência -->
+    <div class="flex items-center gap-2 min-w-0">
+      <h1 class="text-base sm:text-xl md:text-[22px] tracking-tight truncate flex items-center gap-1.5">
+        <span class="font-semibold uppercase">MINHA CASA:</span>
+        <button
+          id="residenceNameTrigger"
+          type="button"
+          onclick="startInlineResidenceEdit()"
+          title="Clique para editar o nome da residência"
+          class="font-normal hover:underline decoration-white/60 underline-offset-4 truncate text-left focus:outline-none focus:ring-2 focus:ring-white/50 rounded px-1 -mx-1 transition"
+        >
+          Nome da Residência
+        </button>
+        <input
+          id="residenceNameInlineInput"
+          type="text"
+          maxlength="36"
+          class="hidden bg-white/15 text-white placeholder-white/70 border border-white/40 rounded-lg px-2.5 py-0.5 text-base sm:text-xl font-normal focus:outline-none focus:bg-white/25 w-48 sm:w-64"
+          onkeydown="handleInlineResidenceKey(event)"
+          onblur="commitInlineResidenceEdit()"
+        />
+      </h1>
+    </div>
+
+    <!-- Indicador discreto de modo + Ícone circular branco de perfil à direita -->
+    <div class="flex items-center gap-3 shrink-0">
+      <button
+        type="button"
+        onclick="openProfileModal()"
+        id="connectionBadge"
+        class="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium bg-white/15 hover:bg-white/25 text-white px-3 py-1.5 rounded-full transition"
+        title="Configurar conexão Blynk Cloud e perfil"
+      >
+        <span id="connectionDot" class="w-2 h-2 rounded-full bg-emerald-300"></span>
+        <span id="connectionLabel">Modo Simulado</span>
+      </button>
+
+      <!-- Botão Perfil do Usuário (Círculo branco com silhueta roxa, fiel ao desenho) -->
+      <button
+        type="button"
+        onclick="openProfileModal()"
+        aria-label="Perfil do Usuário e Configurações Blynk"
+        title="Perfil e Configurações ESP32 / Blynk"
+        class="w-10 h-10 rounded-full bg-white text-[#5E35B1] flex items-center justify-center shadow-sm hover:scale-105 active:scale-95 transition focus:outline-none focus:ring-2 focus:ring-white/80"
+      >
+        <svg class="w-7 h-7" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M12 12c2.76 0 5-2.24 5-5s-2.24-5-5-5-5 2.24-5 5 2.24 5 5 5zm0 2.5c-3.34 0-10 1.68-10 5V21h20v-1.5c0-3.32-6.66-5-10-5z"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- 2. GRADE PRINCIPAL 2x2 RESPONSIVA SOBRE FUNDO BRANCO PURO             -->
+  <!-- ===================================================================== -->
+  <main class="flex-1 w-full bg-white py-6 px-4 sm:py-8 sm:px-8">
+    <div class="max-w-[1160px] mx-auto grid grid-cols-1 lg:grid-cols-2 gap-6 sm:gap-7">
+
+      <!-- ================================================================= -->
+      <!-- CARD 1 (SUPERIOR ESQUERDO): SENSOR DE CHUVA                       -->
+      <!-- ================================================================= -->
+      <section class="bg-white rounded-[16px] border border-[#E5E7EB] shadow-[0_4px_16px_rgba(0,0,0,0.06)] p-5 sm:p-6 flex flex-col justify-between transition-shadow hover:shadow-[0_6px_22px_rgba(0,0,0,0.08)]">
+        <!-- Cabeçalho do Card -->
+        <div class="flex items-start justify-between mb-2">
+          <div>
+            <h2 class="text-xl sm:text-[22px] font-bold text-gray-900 tracking-tight leading-tight">
+              Sensor de Chuva
+            </h2>
+            <p id="statusSubtitle-rain" class="text-xs text-gray-500 mt-0.5">
+              Monitoramento contínuo • Relé Telhado em espera
+            </p>
+          </div>
+
+          <!-- Ícones à direita (Gota contorno + Engrenagem) -->
+          <div class="flex flex-col items-center gap-2 shrink-0 ml-3">
+            <!-- Ícone Gota d'água contorno -->
+            <span class="text-gray-900" title="Sensor de Chuva">
+              <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>
+              </svg>
+            </span>
+            <!-- Botão Engrenagem -->
+            <button
+              type="button"
+              onclick="openSensorModal('rain')"
+              aria-label="Configurar Sensor de Chuva"
+              title="Ajustes do Sensor de Chuva"
+              class="text-gray-800 hover:text-[#5E35B1] hover:rotate-45 transition-all p-1 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-300"
+            >
+              <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3"/>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Área do Gráfico SVG -->
+        <div class="w-full relative select-none">
+          <svg id="chart-rain" viewBox="0 0 440 235" class="w-full h-auto overflow-visible" role="img" aria-label="Gráfico de Intensidade da Chuva"></svg>
+        </div>
+
+        <!-- Legenda Centralizada -->
+        <div class="mt-2 flex items-center justify-center gap-2 text-xs sm:text-sm text-gray-700 font-medium">
+          <span class="inline-block w-3.5 h-[2.5px] bg-[#3B69B1] rounded-full"></span>
+          <span>Intensidade da Chuva</span>
+        </div>
+      </section>
+
+      <!-- ================================================================= -->
+      <!-- CARD 2 (SUPERIOR DIREITO): SENSOR DE HUMIDADE                     -->
+      <!-- ================================================================= -->
+      <section class="bg-white rounded-[16px] border border-[#E5E7EB] shadow-[0_4px_16px_rgba(0,0,0,0.06)] p-5 sm:p-6 flex flex-col justify-between transition-shadow hover:shadow-[0_6px_22px_rgba(0,0,0,0.08)]">
+        <!-- Cabeçalho do Card -->
+        <div class="flex items-start justify-between mb-2">
+          <div>
+            <h2 class="text-xl sm:text-[22px] font-bold text-gray-900 tracking-tight leading-tight">
+              Sensor de Humidade
+            </h2>
+            <p id="statusSubtitle-humidity" class="text-xs text-gray-500 mt-0.5">
+              Limite: 65% • Relé Rega em espera
+            </p>
+          </div>
+
+          <!-- Ícones à direita (Gota preenchida + Engrenagem) -->
+          <div class="flex flex-col items-center gap-2 shrink-0 ml-3">
+            <!-- Ícone Gota d'água preenchida -->
+            <span class="text-gray-900" title="Sensor de Humidade">
+              <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>
+                <path d="M12 2.69l5.66 5.66a8 8 0 0 1-5.66 13.65V2.69z" fill="currentColor" stroke="none"/>
+              </svg>
+            </span>
+            <!-- Botão Engrenagem -->
+            <button
+              type="button"
+              onclick="openSensorModal('humidity')"
+              aria-label="Configurar Sensor de Humidade"
+              title="Ajustes do Sensor de Humidade"
+              class="text-gray-800 hover:text-[#5E35B1] hover:rotate-45 transition-all p-1 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-300"
+            >
+              <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3"/>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Corpo Dividido: Gráfico à Esquerda + Painel "Definir Limite:" à Direita -->
+        <div class="flex flex-col sm:flex-row items-center gap-4 my-auto">
+          <!-- Gráfico -->
+          <div class="w-full sm:flex-1 relative select-none">
+            <svg id="chart-humidity" viewBox="0 0 330 235" class="w-full h-auto overflow-visible" role="img" aria-label="Gráfico de Humidade Atual e Limite de Ativação"></svg>
+          </div>
+
+          <!-- Painel Lateral Direito ("Definir Limite:") -->
+          <div class="w-full sm:w-[132px] shrink-0 flex flex-col items-center justify-center pt-1 sm:pt-0">
+            <label for="input-humidity" class="text-xs sm:text-[13px] font-medium text-gray-800 mb-2 text-center">
+              Definir Limite:
+            </label>
+
+            <!-- Caixa Numérica com % e Setas ▲ / ▼ -->
+            <div class="w-32 sm:w-full h-11 rounded-lg border border-gray-300 bg-white flex items-center justify-between pl-2.5 pr-1 shadow-xs focus-within:border-[#5E35B1] focus-within:ring-2 focus-within:ring-purple-200 transition">
+              <div class="flex items-baseline justify-center flex-1 min-w-0">
+                <input
+                  id="input-humidity"
+                  type="number"
+                  min="0"
+                  max="100"
+                  value="65"
+                  aria-label="Valor limite de humidade em porcentagem"
+                  onchange="updateHumidityLimit(this.value, true)"
+                  oninput="updateHumidityLimit(this.value, false)"
+                  class="w-11 text-right text-lg font-medium text-gray-900 bg-transparent focus:outline-none"
+                />
+                <span class="text-base font-medium text-gray-800 ml-0.5 select-none">%</span>
+              </div>
+
+              <!-- Botões ▲ e ▼ -->
+              <div class="flex flex-col border border-gray-200 rounded bg-gray-50 overflow-hidden ml-1">
+                <button
+                  type="button"
+                  onclick="stepHumidityLimit(1)"
+                  aria-label="Aumentar limite de humidade"
+                  class="px-1.5 py-0.5 text-gray-700 hover:bg-gray-200 active:bg-gray-300 transition leading-none"
+                >
+                  <svg class="w-2.5 h-2.5" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M1 5L5 1L9 5"/>
+                  </svg>
+                </button>
+                <div class="h-[1px] bg-gray-200"></div>
+                <button
+                  type="button"
+                  onclick="stepHumidityLimit(-1)"
+                  aria-label="Diminuir limite de humidade"
+                  class="px-1.5 py-0.5 text-gray-700 hover:bg-gray-200 active:bg-gray-300 transition leading-none"
+                >
+                  <svg class="w-2.5 h-2.5" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M1 1L5 5L9 1"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- Botões Verticais de Pré-seleção (60%, 70%, 80%) -->
+            <div class="w-32 sm:w-full flex sm:flex-col gap-2 mt-3">
+              <button
+                type="button"
+                data-humidity-preset="60"
+                onclick="updateHumidityLimit(60, true)"
+                class="preset-hum-btn flex-1 py-1.5 px-2 rounded-md bg-[#EAEAEA] hover:bg-[#DCDCDC] text-gray-800 text-xs sm:text-sm font-medium transition text-center"
+              >
+                60%
+              </button>
+              <button
+                type="button"
+                data-humidity-preset="70"
+                onclick="updateHumidityLimit(70, true)"
+                class="preset-hum-btn flex-1 py-1.5 px-2 rounded-md bg-[#EAEAEA] hover:bg-[#DCDCDC] text-gray-800 text-xs sm:text-sm font-medium transition text-center"
+              >
+                70%
+              </button>
+              <button
+                type="button"
+                data-humidity-preset="80"
+                onclick="updateHumidityLimit(80, true)"
+                class="preset-hum-btn flex-1 py-1.5 px-2 rounded-md bg-[#EAEAEA] hover:bg-[#DCDCDC] text-gray-800 text-xs sm:text-sm font-medium transition text-center"
+              >
+                80%
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Legenda abaixo do gráfico -->
+        <div class="mt-2 flex flex-wrap items-center justify-center sm:justify-start sm:pl-6 gap-4 text-xs sm:text-sm text-gray-700 font-medium">
+          <div class="flex items-center gap-1.5">
+            <span class="inline-block w-3.5 h-[2.5px] bg-[#3B69B1] rounded-full"></span>
+            <span>Humidade Atual</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="inline-block w-3.5 h-[2.5px] bg-[#D32F2F] rounded-full"></span>
+            <span>Limite de Ativação</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================= -->
+      <!-- CARD 3 (INFERIOR ESQUERDO): SENSOR DE GÁS                         -->
+      <!-- ================================================================= -->
+      <section class="bg-white rounded-[16px] border border-[#E5E7EB] shadow-[0_4px_16px_rgba(0,0,0,0.06)] p-5 sm:p-6 flex flex-col justify-between transition-shadow hover:shadow-[0_6px_22px_rgba(0,0,0,0.08)]">
+        <!-- Cabeçalho do Card -->
+        <div class="flex items-start justify-between mb-2">
+          <div>
+            <h2 class="text-xl sm:text-[22px] font-bold text-gray-900 tracking-tight leading-tight">
+              Sensor de Gás
+            </h2>
+            <p id="statusSubtitle-gas" class="text-xs text-gray-500 mt-0.5">
+              Monitoramento contínuo • Buzzer/Sprinkler normal
+            </p>
+          </div>
+
+          <!-- Ícones à direita (Nuvem/chama verde + Engrenagem) -->
+          <div class="flex flex-col items-center gap-2 shrink-0 ml-3">
+            <!-- Ícone Nuvem/Chama de Gás Verde -->
+            <span class="text-[#388E3C]" title="Sensor de Gás e Fumaça">
+              <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>
+                <path d="M12 13c-1.5 1.4-2 2.6-2 3.7a2 2 0 1 0 4 0c0-1.1-.5-2.3-2-3.7Z" fill="currentColor" fill-opacity="0.2"/>
+              </svg>
+            </span>
+            <!-- Botão Engrenagem -->
+            <button
+              type="button"
+              onclick="openSensorModal('gas')"
+              aria-label="Configurar Sensor de Gás"
+              title="Ajustes do Sensor de Gás"
+              class="text-gray-800 hover:text-[#5E35B1] hover:rotate-45 transition-all p-1 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-300"
+            >
+              <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3"/>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Área do Gráfico SVG -->
+        <div class="w-full relative select-none">
+          <svg id="chart-gas" viewBox="0 0 440 235" class="w-full h-auto overflow-visible" role="img" aria-label="Gráfico de Nível de Gás"></svg>
+        </div>
+
+        <!-- Legenda Centralizada -->
+        <div class="mt-2 flex items-center justify-center gap-2 text-xs sm:text-sm text-gray-700 font-medium">
+          <span class="inline-block w-3.5 h-[2.5px] bg-[#388E3C] rounded-full"></span>
+          <span>Nível de Gás</span>
+        </div>
+      </section>
+
+      <!-- ================================================================= -->
+      <!-- CARD 4 (INFERIOR DIREITO): SENSOR DE LUZ                          -->
+      <!-- ================================================================= -->
+      <section class="bg-white rounded-[16px] border border-[#E5E7EB] shadow-[0_4px_16px_rgba(0,0,0,0.06)] p-5 sm:p-6 flex flex-col justify-between transition-shadow hover:shadow-[0_6px_22px_rgba(0,0,0,0.08)]">
+        <!-- Cabeçalho do Card -->
+        <div class="flex items-start justify-between mb-2">
+          <div>
+            <h2 class="text-xl sm:text-[22px] font-bold text-gray-900 tracking-tight leading-tight">
+              Sensor de Luz
+            </h2>
+            <p id="statusSubtitle-light" class="text-xs text-gray-500 mt-0.5">
+              Limite: 300 • Relé Luz em espera
+            </p>
+          </div>
+
+          <!-- Ícones à direita (Sol + Engrenagem) -->
+          <div class="flex flex-col items-center gap-2 shrink-0 ml-3">
+            <!-- Ícone Sol -->
+            <span class="text-gray-900" title="Sensor de Luminosidade">
+              <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="4"/>
+                <path d="M12 2v2"/>
+                <path d="M12 20v2"/>
+                <path d="m4.93 4.93 1.41 1.41"/>
+                <path d="m17.66 17.66 1.41 1.41"/>
+                <path d="M2 12h2"/>
+                <path d="M20 12h2"/>
+                <path d="m6.34 17.66-1.41 1.41"/>
+                <path d="m19.07 4.93-1.41 1.41"/>
+              </svg>
+            </span>
+            <!-- Botão Engrenagem -->
+            <button
+              type="button"
+              onclick="openSensorModal('light')"
+              aria-label="Configurar Sensor de Luz"
+              title="Ajustes do Sensor de Luz"
+              class="text-gray-800 hover:text-[#5E35B1] hover:rotate-45 transition-all p-1 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-300"
+            >
+              <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3"/>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Corpo Dividido: Gráfico à Esquerda + Painel "Definir Limite:" à Direita -->
+        <div class="flex flex-col sm:flex-row items-center gap-4 my-auto">
+          <!-- Gráfico -->
+          <div class="w-full sm:flex-1 relative select-none">
+            <svg id="chart-light" viewBox="0 0 330 235" class="w-full h-auto overflow-visible" role="img" aria-label="Gráfico de Intensidade da Luz e Limite de Ativação"></svg>
+          </div>
+
+          <!-- Painel Lateral Direito ("Definir Limite:") -->
+          <div class="w-full sm:w-[132px] shrink-0 flex flex-col items-center justify-center pt-1 sm:pt-0">
+            <label for="input-light" class="text-xs sm:text-[13px] font-medium text-gray-800 mb-2 text-center">
+              Definir Limite:
+            </label>
+
+            <!-- Caixa Numérica (0 - 400, inicia em 300) com Setas ▲ / ▼ -->
+            <div class="w-32 sm:w-full h-11 rounded-lg border border-gray-300 bg-white flex items-center justify-between pl-2.5 pr-1 shadow-xs focus-within:border-[#5E35B1] focus-within:ring-2 focus-within:ring-purple-200 transition">
+              <input
+                id="input-light"
+                type="number"
+                min="0"
+                max="400"
+                value="300"
+                aria-label="Valor limite de intensidade da luz"
+                onchange="updateLightLimit(this.value, true)"
+                oninput="updateLightLimit(this.value, false)"
+                class="w-full text-center text-lg font-medium text-gray-900 bg-transparent focus:outline-none"
+              />
+
+              <!-- Botões ▲ e ▼ (passo de 5) -->
+              <div class="flex flex-col border border-gray-200 rounded bg-gray-50 overflow-hidden ml-1 shrink-0">
+                <button
+                  type="button"
+                  onclick="stepLightLimit(5)"
+                  aria-label="Aumentar limite de luz"
+                  class="px-1.5 py-0.5 text-gray-700 hover:bg-gray-200 active:bg-gray-300 transition leading-none"
+                >
+                  <svg class="w-2.5 h-2.5" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M1 5L5 1L9 5"/>
+                  </svg>
+                </button>
+                <div class="h-[1px] bg-gray-200"></div>
+                <button
+                  type="button"
+                  onclick="stepLightLimit(-5)"
+                  aria-label="Diminuir limite de luz"
+                  class="px-1.5 py-0.5 text-gray-700 hover:bg-gray-200 active:bg-gray-300 transition leading-none"
+                >
+                  <svg class="w-2.5 h-2.5" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M1 1L5 5L9 1"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- Botões Verticais de Pré-seleção (60%, 70%, 80% de 400 -> 240, 280, 320) -->
+            <div class="w-32 sm:w-full flex sm:flex-col gap-2 mt-3">
+              <button
+                type="button"
+                data-light-preset="60"
+                onclick="applyLightPercentPreset(60)"
+                title="60% de 400 = 240"
+                class="preset-light-btn flex-1 py-1.5 px-2 rounded-md bg-[#EAEAEA] hover:bg-[#DCDCDC] text-gray-800 text-xs sm:text-sm font-medium transition text-center"
+              >
+                60%
+              </button>
+              <button
+                type="button"
+                data-light-preset="70"
+                onclick="applyLightPercentPreset(70)"
+                title="70% de 400 = 280"
+                class="preset-light-btn flex-1 py-1.5 px-2 rounded-md bg-[#EAEAEA] hover:bg-[#DCDCDC] text-gray-800 text-xs sm:text-sm font-medium transition text-center"
+              >
+                70%
+              </button>
+              <button
+                type="button"
+                data-light-preset="80"
+                onclick="applyLightPercentPreset(80)"
+                title="80% de 400 = 320"
+                class="preset-light-btn flex-1 py-1.5 px-2 rounded-md bg-[#EAEAEA] hover:bg-[#DCDCDC] text-gray-800 text-xs sm:text-sm font-medium transition text-center"
+              >
+                80%
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Legenda abaixo do gráfico -->
+        <div class="mt-2 flex flex-wrap items-center justify-center sm:justify-start sm:pl-6 gap-4 text-xs sm:text-sm text-gray-700 font-medium">
+          <div class="flex items-center gap-1.5">
+            <span class="inline-block w-3.5 h-[2.5px] bg-[#3B69B1] rounded-full"></span>
+            <span>Intensidade da Luz</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="inline-block w-3.5 h-[2.5px] bg-[#2E7D32] rounded-full"></span>
+            <span>Limite de Ativação</span>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- 3. MODAL DE PERFIL DO USUÁRIO & INTEGRAÇÃO BLYNK CLOUD (ESP32)        -->
+  <!-- ===================================================================== -->
+  <div
+    id="profileModal"
+    class="fixed inset-0 z-50 hidden bg-black/45 backdrop-blur-[1px] flex items-center justify-center p-4"
+    onclick="if(event.target === this) closeProfileModal()"
+  >
+    <div class="bg-white w-full max-w-lg rounded-2xl border border-gray-200 shadow-2xl overflow-hidden animate-modal">
+      <!-- Topo Roxo do Modal -->
+      <div class="bg-[#5E35B1] text-white px-6 py-4 flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-full bg-white text-[#5E35B1] flex items-center justify-center">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 12c2.76 0 5-2.24 5-5s-2.24-5-5-5-5 2.24-5 5 2.24 5 5 5zm0 2.5c-3.34 0-10 1.68-10 5V21h20v-1.5c0-3.32-6.66-5-10-5z"/>
+            </svg>
+          </div>
+          <div>
+            <h3 class="font-bold text-base sm:text-lg leading-tight">Perfil e Conexão ESP32</h3>
+            <p class="text-xs text-purple-200">Configuração da Residência e API Blynk Cloud</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onclick="closeProfileModal()"
+          class="text-white/80 hover:text-white p-1.5 rounded-lg hover:bg-white/10 transition"
+          aria-label="Fechar modal"
+        >
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M18 6L6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Conteúdo do Modal -->
+      <div class="p-6 space-y-5 max-h-[80vh] overflow-y-auto">
+        <!-- Nome da Residência -->
+        <div>
+          <label for="modalResidenceName" class="block text-sm font-semibold text-gray-800 mb-1">
+            Nome da Residência
+          </label>
+          <input
+            id="modalResidenceName"
+            type="text"
+            maxlength="36"
+            placeholder="Ex: Casa Principal"
+            class="w-full rounded-xl border border-gray-300 px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#5E35B1] focus:ring-2 focus:ring-purple-200"
+          />
+        </div>
+
+        <!-- Seletor de Modo de Operação -->
+        <div>
+          <span class="block text-sm font-semibold text-gray-800 mb-2">Modo de Operação</span>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              id="modeDemoBtn"
+              onclick="selectOperationMode('demo')"
+              class="flex items-center gap-2.5 p-3 rounded-xl border text-left transition"
+            >
+              <span class="w-3 h-3 rounded-full bg-emerald-500 shrink-0"></span>
+              <div>
+                <div class="text-sm font-semibold text-gray-900">Modo Demonstração</div>
+                <div class="text-xs text-gray-500">Dados locais simulados</div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              id="modeBlynkBtn"
+              onclick="selectOperationMode('blynk')"
+              class="flex items-center gap-2.5 p-3 rounded-xl border text-left transition"
+            >
+              <span class="w-3 h-3 rounded-full bg-[#5E35B1] shrink-0"></span>
+              <div>
+                <div class="text-sm font-semibold text-gray-900">Modo Blynk Cloud</div>
+                <div class="text-xs text-gray-500">ESP32 Real via API REST</div>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <!-- Token Blynk Cloud -->
+        <div id="blynkConfigSection" class="space-y-4 pt-1">
+          <div>
+            <label for="modalBlynkToken" class="block text-sm font-semibold text-gray-800 mb-1">
+              Blynk Auth Token
+            </label>
+            <div class="relative">
+              <input
+                id="modalBlynkToken"
+                type="password"
+                placeholder="Cole aqui o BLYNK_AUTH_TOKEN da sua ESP32"
+                class="w-full rounded-xl border border-gray-300 pl-3.5 pr-20 py-2.5 text-sm font-mono focus:outline-none focus:border-[#5E35B1] focus:ring-2 focus:ring-purple-200"
+              />
+              <button
+                type="button"
+                onclick="toggleTokenVisibility()"
+                id="toggleTokenBtn"
+                class="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-medium text-gray-600 hover:text-[#5E35B1] px-2 py-1 rounded"
+              >
+                Mostrar
+              </button>
+            </div>
+            <p class="text-[11px] text-gray-500 mt-1">
+              Leitura em tempo real: <code class="bg-gray-100 px-1 py-0.5 rounded">blynk.cloud/external/api/get</code> • Envios: <code class="bg-gray-100 px-1 py-0.5 rounded">/update</code>
+            </p>
+          </div>
+
+          <!-- Mapeamento dos Pinos Virtuais -->
+          <div>
+            <span class="block text-sm font-semibold text-gray-800 mb-2">Mapeamento de Pinos Virtuais (Blynk)</span>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div class="bg-gray-50 p-2.5 rounded-xl border border-gray-200">
+                <label for="pinRain" class="block text-[11px] font-medium text-gray-500 mb-1">Chuva (Leitura)</label>
+                <input id="pinRain" type="text" value="V0" class="w-full bg-white border border-gray-300 rounded-lg px-2 py-1 text-sm font-mono font-semibold text-center uppercase focus:outline-none focus:border-[#5E35B1]" />
+              </div>
+              <div class="bg-gray-50 p-2.5 rounded-xl border border-gray-200">
+                <label for="pinHumidity" class="block text-[11px] font-medium text-gray-500 mb-1">Humidade</label>
+                <input id="pinHumidity" type="text" value="V1" class="w-full bg-white border border-gray-300 rounded-lg px-2 py-1 text-sm font-mono font-semibold text-center uppercase focus:outline-none focus:border-[#5E35B1]" />
+              </div>
+              <div class="bg-gray-50 p-2.5 rounded-xl border border-gray-200">
+                <label for="pinLight" class="block text-[11px] font-medium text-gray-500 mb-1">Luz</label>
+                <input id="pinLight" type="text" value="V2" class="w-full bg-white border border-gray-300 rounded-lg px-2 py-1 text-sm font-mono font-semibold text-center uppercase focus:outline-none focus:border-[#5E35B1]" />
+              </div>
+              <div class="bg-gray-50 p-2.5 rounded-xl border border-gray-200">
+                <label for="pinGas" class="block text-[11px] font-medium text-gray-500 mb-1">Gás</label>
+                <input id="pinGas" type="text" value="V3" class="w-full bg-white border border-gray-300 rounded-lg px-2 py-1 text-sm font-mono font-semibold text-center uppercase focus:outline-none focus:border-[#5E35B1]" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Opção de Atualização Dinâmica -->
+        <div class="flex items-center justify-between pt-2 border-t border-gray-100">
+          <div>
+            <div class="text-sm font-medium text-gray-800">Atualização ao vivo nos gráficos</div>
+            <div class="text-xs text-gray-500">Busca leituras da ESP32 no Blynk em tempo real (1,5s)</div>
+          </div>
+          <label class="relative inline-flex items-center cursor-pointer">
+            <input id="liveFeedToggle" type="checkbox" class="sr-only peer" />
+            <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#5E35B1]"></div>
+          </label>
+        </div>
+      </div>
+
+      <!-- Rodapé do Modal -->
+      <div class="px-6 py-4 bg-gray-50 border-t border-gray-200 flex flex-wrap items-center justify-between gap-2">
+        <button
+          type="button"
+          onclick="resetAllDefaults()"
+          class="text-xs font-medium text-gray-500 hover:text-gray-800 px-3 py-2 rounded-lg hover:bg-gray-200/70 transition"
+        >
+          Restaurar Padrões
+        </button>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            onclick="closeProfileModal()"
+            class="px-4 py-2 rounded-xl border border-gray-300 bg-white text-sm font-medium text-gray-700 hover:bg-gray-100 transition"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onclick="saveProfileSettings()"
+            class="px-5 py-2 rounded-xl bg-[#5E35B1] hover:bg-[#4527A0] text-white text-sm font-semibold shadow-sm transition"
+          >
+            Salvar Configurações
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 4. MODAL DE AJUSTES INDIVIDUAIS DO SENSOR (ENGRENAGEM DE CADA CARD)   -->
+  <!-- ===================================================================== -->
+  <div
+    id="sensorModal"
+    class="fixed inset-0 z-50 hidden bg-black/45 backdrop-blur-[1px] flex items-center justify-center p-4"
+    onclick="if(event.target === this) closeSensorModal()"
+  >
+    <div class="bg-white w-full max-w-md rounded-2xl border border-gray-200 shadow-2xl overflow-hidden animate-modal">
+      <div class="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+        <div>
+          <h3 id="sensorModalTitle" class="font-bold text-lg text-gray-900">Ajustes do Sensor</h3>
+          <p id="sensorModalSubtitle" class="text-xs text-gray-500">Parâmetros da ESP32 e acionamento</p>
+        </div>
+        <button
+          type="button"
+          onclick="closeSensorModal()"
+          class="text-gray-400 hover:text-gray-700 p-1.5 rounded-lg hover:bg-gray-100 transition"
+          aria-label="Fechar"
+        >
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M18 6L6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <div id="sensorModalBody" class="p-6 space-y-4">
+        <!-- Preenchido dinamicamente conforme o sensor selecionado -->
+      </div>
+
+      <div class="px-6 py-3.5 bg-gray-50 border-t border-gray-200 flex items-center justify-end gap-2">
+        <button
+          type="button"
+          onclick="closeSensorModal()"
+          class="px-4 py-2 rounded-xl border border-gray-300 bg-white text-sm font-medium text-gray-700 hover:bg-gray-100 transition"
+        >
+          Fechar
+        </button>
+        <button
+          type="button"
+          onclick="saveSensorModalSettings()"
+          class="px-5 py-2 rounded-xl bg-[#5E35B1] hover:bg-[#4527A0] text-white text-sm font-semibold transition"
+        >
+          Aplicar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 5. NOTIFICAÇÃO TOAST DISCRETA (FEEDBACK EM TEMPO REAL)                -->
+  <!-- ===================================================================== -->
+  <div
+    id="toastContainer"
+    aria-live="polite"
+    class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none max-w-xs sm:max-w-sm"
+  ></div>
+
+  <!-- ===================================================================== -->
+  <!-- 6. LÓGICA JAVASCRIPT (GRÁFICOS SVG, CONTROLES E API BLYNK CLOUD)      -->
+  <!-- ===================================================================== -->
+  <script>
+    // -----------------------------------------------------------------------
+    // ESTADO DA APLICAÇÃO E CONFIGURAÇÕES PADRÃO
+    // -----------------------------------------------------------------------
+    const DEFAULT_STATE = {
+      residenceName: "Nome da Residência",
+      mode: "demo", // "demo" | "blynk"
+      blynkToken: "",
+      liveFeed: false,
+      pins: {
+        rain: "V0",
+        humidity: "V1",
+        light: "V2",
+        gas: "V3"
+      },
+      limits: {
+        rain: 7.3,       // Equivalente a 1500 na escala ADC (0 - 4095)
+        humidity: 65,    // Escala 0 - 100 (%)
+        gas: 95,         // Escala 0 - 150
+        light: 300       // Escala 0 - 400
+      },
+      lightSchedule: {
+        enabled: true,
+        start: "18:00",
+        end: "06:00"
+      }
+    };
+
+    let appState = loadState();
+    let activeSensorKey = null;
+    let liveIntervalId = null;
+    let blynkSyncTimeout = null;
+    let latestRawRainAdc = null; // Armazena leitura bruta (0-4095) vinda do Blynk V0
+
+    // Séries históricas fiéis ao desenho de referência
+    const sensorSeries = {
+      rain: {
+        times: ["00:00", "01:00", "02:00", "03:00", "04:00", "05:30", "07:00", "08:30", "10:00", "11:30", "12:30", "14:00", "15:00", "16:00", "17:00", "18:00", "19:00", "20:00"],
+        values: [0.2, 6.4, 2.3, 3.2, 6.4, 3.1, 7.6, 10.4, 6.1, 10.6, 8.2, 16.7, 13.8, 5.2, 2.8, 7.1, 2.9, 15.9, 9.8, 4.9, 8.5, 7.2]
+      },
+      humidity: {
+        times: ["00:00", "03:00", "06:00", "09:00", "11:00", "13:00", "15:00", "16:30", "18:00"],
+        values: [20, 32, 34, 41, 47, 45, 52, 50, 59, 53, 54]
+      },
+      gas: {
+        times: ["00:00", "02:00", "04:00", "06:00", "08:00", "10:00", "12:00", "14:00", "16:00", "18:00", "19:00", "20:00"],
+        values: [2, 54, 18, 13, 74, 34, 60, 91, 45, 41, 18, 103, 66, 58, 67, 48, 53, 108, 61, 40, 101, 76, 121, 56, 46, 88, 102]
+      },
+      light: {
+        times: ["00:00", "03:00", "06:00", "09:00", "11:00", "13:00", "14:30", "16:00", "18:00"],
+        values: [56, 92, 148, 163, 198, 232, 229, 275, 346, 308, 336, 294, 276, 271]
+      }
+    };
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem("casa_autonoma_state_v1");
+        if (!raw) return JSON.parse(JSON.stringify(DEFAULT_STATE));
+        const parsed = JSON.parse(raw);
+        return {
+          ...JSON.parse(JSON.stringify(DEFAULT_STATE)),
+          ...parsed,
+          pins: { ...DEFAULT_STATE.pins, ...(parsed.pins || {}) },
+          limits: { ...DEFAULT_STATE.limits, ...(parsed.limits || {}) },
+          lightSchedule: { ...DEFAULT_STATE.lightSchedule, ...(parsed.lightSchedule || {}) }
+        };
+      } catch (e) {
+        return JSON.parse(JSON.stringify(DEFAULT_STATE));
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem("casa_autonoma_state_v1", JSON.stringify(appState));
+      } catch (e) {
+        // Ignora caso storage esteja bloqueado
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // RENDERIZAÇÃO VETORIAL DOS GRÁFICOS SVG (ALTA NITIDEZ E RESPONSIVO)
+    // -----------------------------------------------------------------------
+    function buildSmoothSvgPath(points, minYBound, maxYBound) {
+      if (!points.length) return "";
+      if (points.length === 1) return `M ${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)}`;
+
+      let d = `M ${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)}`;
+      const tension = 0.2;
+
+      for (let i = 0; i < points.length - 1; i++) {
+        const p0 = points[i === 0 ? 0 : i - 1];
+        const p1 = points[i];
+        const p2 = points[i + 1];
+        const p3 = points[i + 2 < points.length ? i + 2 : i + 1];
+
+        let cp1x = p1.x + (p2.x - p0.x) * tension;
+        let cp1y = p1.y + (p2.y - p0.y) * tension;
+        let cp2x = p2.x - (p3.x - p1.x) * tension;
+        let cp2y = p2.y - (p3.y - p1.y) * tension;
+
+        cp1y = Math.max(minYBound, Math.min(maxYBound, cp1y));
+        cp2y = Math.max(minYBound, Math.min(maxYBound, cp2y));
+
+        d += ` C ${cp1x.toFixed(2)} ${cp1y.toFixed(2)}, ${cp2x.toFixed(2)} ${cp2y.toFixed(2)}, ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
+      }
+      return d;
+    }
+
+    function renderChart({
+      svgId,
+      width,
+      height,
+      yMin,
+      yMax,
+      yTicks,
+      yLabel,
+      xLabels,
+      values,
+      lineColor,
+      gradientId,
+      thresholdValue = null,
+      thresholdColor = "#D32F2F",
+      unit = ""
+    }) {
+      const svg = document.getElementById(svgId);
+      if (!svg) return;
+
+      const margin = { top: 18, right: 16, bottom: 32, left: 54 };
+      const plotW = width - margin.left - margin.right;
+      const plotH = height - margin.top - margin.bottom;
+
+      const scaleY = (val) => {
+        const clamped = Math.max(yMin, Math.min(yMax, val));
+        const ratio = (clamped - yMin) / (yMax - yMin);
+        return margin.top + plotH - ratio * plotH;
+      };
+
+      const stepX = values.length > 1 ? plotW / (values.length - 1) : plotW;
+      const points = values.map((v, idx) => ({
+        x: margin.left + idx * stepX,
+        y: scaleY(v),
+        val: v
+      }));
+
+      const linePath = buildSmoothSvgPath(points, margin.top, margin.top + plotH);
+      const lastPt = points[points.length - 1];
+      const firstPt = points[0];
+      const baseY = margin.top + plotH;
+      const areaPath = `${linePath} L ${lastPt.x.toFixed(2)} ${baseY.toFixed(2)} L ${firstPt.x.toFixed(2)} ${baseY.toFixed(2)} Z`;
+
+      let gridAndYHtml = "";
+      yTicks.forEach((tick) => {
+        const yPos = scaleY(tick);
+        const isZero = tick === yMin;
+        gridAndYHtml += `
+          <line x1="${margin.left}" y1="${yPos.toFixed(2)}" x2="${(margin.left + plotW).toFixed(2)}" y2="${yPos.toFixed(2)}"
+                stroke="${isZero ? "#9CA3AF" : "#E5E7EB"}" stroke-width="${isZero ? "1.2" : "1"}" />
+          <text x="${margin.left - 8}" y="${(yPos + 4).toFixed(2)}" text-anchor="end"
+                fill="#374151" font-size="11.5" font-weight="500">${tick}</text>
+        `;
+      });
+
+      const yAxisLine = `<line x1="${margin.left}" y1="${margin.top}" x2="${margin.left}" y2="${baseY}" stroke="#9CA3AF" stroke-width="1.2" />`;
+
+      const yLabelCenterY = margin.top + plotH / 2;
+      const yAxisTitle = `
+        <text x="15" y="${yLabelCenterY.toFixed(2)}" text-anchor="middle"
+              transform="rotate(-90, 15, ${yLabelCenterY.toFixed(2)})"
+              fill="#374151" font-size="12" font-weight="500">${yLabel}</text>
+      `;
+
+      let xLabelsHtml = "";
+      xLabels.forEach((lbl, idx) => {
+        const xPos = margin.left + (xLabels.length > 1 ? (idx / (xLabels.length - 1)) * plotW : 0);
+        xLabelsHtml += `
+          <text x="${xPos.toFixed(2)}" y="${(baseY + 20).toFixed(2)}" text-anchor="middle"
+                fill="#374151" font-size="11.5" font-weight="500">${lbl}</text>
+        `;
+      });
+
+      let thresholdHtml = "";
+      if (thresholdValue !== null && !Number.isNaN(thresholdValue)) {
+        const tY = scaleY(thresholdValue);
+        const endX = margin.left + plotW;
+        thresholdHtml = `
+          <g class="transition-all duration-150">
+            <line x1="${margin.left}" y1="${tY.toFixed(2)}" x2="${endX.toFixed(2)}" y2="${tY.toFixed(2)}"
+                  stroke="${thresholdColor}" stroke-width="2" />
+            <circle cx="${endX.toFixed(2)}" cy="${tY.toFixed(2)}" r="4.2" fill="${thresholdColor}" />
+          </g>
+        `;
+      }
+
+      svg.innerHTML = `
+        <defs>
+          <linearGradient id="${gradientId}" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="${lineColor}" stop-opacity="0.24" />
+            <stop offset="85%" stop-color="${lineColor}" stop-opacity="0.03" />
+            <stop offset="100%" stop-color="${lineColor}" stop-opacity="0.0" />
+          </linearGradient>
+        </defs>
+
+        ${yAxisTitle}
+        ${gridAndYHtml}
+        ${yAxisLine}
+        ${xLabelsHtml}
+
+        <!-- Preenchimento em gradiente suave -->
+        <path d="${areaPath}" fill="url(#${gradientId})" />
+
+        <!-- Curva principal do sensor -->
+        <path d="${linePath}" fill="none" stroke="${lineColor}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" />
+
+        <!-- Linha de limite de ativação -->
+        ${thresholdHtml}
+
+        <!-- Camada interativa para inspeção de valores ao passar o mouse/toque -->
+        <g id="${svgId}-hoverGroup" class="pointer-events-none opacity-0 transition-opacity duration-100">
+          <line id="${svgId}-hoverLine" x1="0" y1="${margin.top}" x2="0" y2="${baseY}" stroke="#9CA3AF" stroke-width="1" stroke-dasharray="3 3" />
+          <circle id="${svgId}-hoverDot" cx="0" cy="0" r="4" fill="${lineColor}" stroke="#FFFFFF" stroke-width="1.8" />
+          <rect id="${svgId}-hoverBox" x="0" y="0" width="66" height="22" rx="6" fill="#1F2937" />
+          <text id="${svgId}-hoverText" x="0" y="0" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="600"></text>
+        </g>
+      `;
+
+      attachChartHover(svg, svgId, points, margin, plotW, unit);
+    }
+
+    function attachChartHover(svg, svgId, points, margin, plotW, unit) {
+      const hoverGroup = document.getElementById(`${svgId}-hoverGroup`);
+      const hoverLine = document.getElementById(`${svgId}-hoverLine`);
+      const hoverDot = document.getElementById(`${svgId}-hoverDot`);
+      const hoverBox = document.getElementById(`${svgId}-hoverBox`);
+      const hoverText = document.getElementById(`${svgId}-hoverText`);
+
+      const handleMove = (clientX) => {
+        const rect = svg.getBoundingClientRect();
+        if (!rect.width) return;
+        const viewBoxW = svg.viewBox.baseVal.width;
+        const relX = ((clientX - rect.left) / rect.width) * viewBoxW;
+
+        if (relX < margin.left || relX > margin.left + plotW) {
+          hoverGroup.classList.add("opacity-0");
+          return;
+        }
+
+        let closest = points[0];
+        let minDist = Math.abs(relX - points[0].x);
+        for (let i = 1; i < points.length; i++) {
+          const d = Math.abs(relX - points[i].x);
+          if (d < minDist) {
+            minDist = d;
+            closest = points[i];
+          }
+        }
+
+        hoverLine.setAttribute("x1", closest.x.toFixed(1));
+        hoverLine.setAttribute("x2", closest.x.toFixed(1));
+        hoverDot.setAttribute("cx", closest.x.toFixed(1));
+        hoverDot.setAttribute("cy", closest.y.toFixed(1));
+
+        const formattedVal = Number.isInteger(closest.val) ? `${closest.val}${unit}` : `${closest.val.toFixed(1)}${unit}`;
+        hoverText.textContent = formattedVal;
+
+        const boxW = Math.max(54, formattedVal.length * 8 + 16);
+        let boxX = closest.x - boxW / 2;
+        boxX = Math.max(margin.left, Math.min(margin.left + plotW - boxW, boxX));
+        const boxY = Math.max(2, closest.y - 30);
+
+        hoverBox.setAttribute("x", boxX.toFixed(1));
+        hoverBox.setAttribute("y", boxY.toFixed(1));
+        hoverBox.setAttribute("width", boxW.toFixed(1));
+        hoverText.setAttribute("x", (boxX + boxW / 2).toFixed(1));
+        hoverText.setAttribute("y", (boxY + 14.5).toFixed(1));
+
+        hoverGroup.classList.remove("opacity-0");
+      };
+
+      svg.onmousemove = (e) => handleMove(e.clientX);
+      svg.ontouchmove = (e) => {
+        if (e.touches && e.touches[0]) handleMove(e.touches[0].clientX);
+      };
+      svg.onmouseleave = () => hoverGroup.classList.add("opacity-0");
+      svg.ontouchend = () => hoverGroup.classList.add("opacity-0");
+    }
+
+    function renderAllCharts() {
+      // 1. Sensor de Chuva (Eixo Y: 0..20 | Eixo X: 00:00, 04:00, 12:00, 16:00, 20:00)
+      renderChart({
+        svgId: "chart-rain",
+        width: 440,
+        height: 235,
+        yMin: 0,
+        yMax: 20,
+        yTicks: [0, 5, 10, 15, 20],
+        yLabel: "Intensidade da Chuva",
+        xLabels: ["00:00", "04:00", "12:00", "16:00", "20:00"],
+        values: sensorSeries.rain.values,
+        lineColor: "#3B69B1",
+        gradientId: "grad-rain",
+        unit: ""
+      });
+
+      // 2. Sensor de Humidade (Eixo Y: 0..100 | Eixo X: 00:00, 12:00, 18:00 + Linha Vermelha)
+      renderChart({
+        svgId: "chart-humidity",
+        width: 330,
+        height: 235,
+        yMin: 0,
+        yMax: 100,
+        yTicks: [0, 20, 40, 60, 80, 100],
+        yLabel: "Humidade Atual (%)",
+        xLabels: ["00:00", "12:00", "18:00"],
+        values: sensorSeries.humidity.values,
+        lineColor: "#3B69B1",
+        gradientId: "grad-humidity",
+        thresholdValue: appState.limits.humidity,
+        thresholdColor: "#D32F2F",
+        unit: "%"
+      });
+
+      // 3. Sensor de Gás (Eixo Y: 0, 20, 60, 90, 120, 150 | Eixo X: 00:00, 04:00, 12:00, 18:00, 20:00)
+      renderChart({
+        svgId: "chart-gas",
+        width: 440,
+        height: 235,
+        yMin: 0,
+        yMax: 150,
+        yTicks: [0, 20, 60, 90, 120, 150],
+        yLabel: "Nível de Gás",
+        xLabels: ["00:00", "04:00", "12:00", "18:00", "20:00"],
+        values: sensorSeries.gas.values,
+        lineColor: "#388E3C",
+        gradientId: "grad-gas",
+        unit: ""
+      });
+
+      // 4. Sensor de Luz (Eixo Y: 0..400 | Eixo X: 00:00, 12:00, 18:00 + Linha Verde)
+      renderChart({
+        svgId: "chart-light",
+        width: 330,
+        height: 235,
+        yMin: 0,
+        yMax: 400,
+        yTicks: [0, 100, 200, 300, 400],
+        yLabel: "Intensidade da Luz",
+        xLabels: ["00:00", "12:00", "18:00"],
+        values: sensorSeries.light.values,
+        lineColor: "#3B69B1",
+        gradientId: "grad-light",
+        thresholdValue: appState.limits.light,
+        thresholdColor: "#2E7D32",
+        unit: ""
+      });
+
+      updateCardStatusSubtitles();
+    }
+
+    // -----------------------------------------------------------------------
+    // CONTROLES DOS LIMITES (HUMIDADE E LUZ) + SINCRONIZAÇÃO BLYNK CLOUD
+    // -----------------------------------------------------------------------
+    function updateHumidityLimit(rawVal, shouldSync = true) {
+      let val = parseInt(rawVal, 10);
+      if (Number.isNaN(val)) {
+        if (!shouldSync) return;
+        val = appState.limits.humidity;
+      }
+      val = Math.max(0, Math.min(100, val));
+
+      appState.limits.humidity = val;
+      const inputEl = document.getElementById("input-humidity");
+      if (inputEl && document.activeElement !== inputEl) {
+        inputEl.value = val;
+      } else if (inputEl && shouldSync) {
+        inputEl.value = val;
+      }
+
+      highlightHumidityPreset(val);
+      renderAllCharts();
+      saveState();
+
+      if (shouldSync) {
+        const adcValue = Math.round((val / 100) * 4095);
+        syncThresholdToBlynk("Humidade", appState.pins.humidity, adcValue, `${val}%`);
+      }
+    }
+
+    function stepHumidityLimit(delta) {
+      updateHumidityLimit(appState.limits.humidity + delta, true);
+    }
+
+    function highlightHumidityPreset(val) {
+      document.querySelectorAll(".preset-hum-btn").forEach((btn) => {
+        const preset = parseInt(btn.dataset.humidityPreset, 10);
+        if (preset === val) {
+          btn.classList.remove("bg-[#EAEAEA]", "text-gray-800");
+          btn.classList.add("bg-[#5E35B1]", "text-white", "shadow-xs");
+        } else {
+          btn.classList.remove("bg-[#5E35B1]", "text-white", "shadow-xs");
+          btn.classList.add("bg-[#EAEAEA]", "text-gray-800");
+        }
+      });
+    }
+
+    function updateLightLimit(rawVal, shouldSync = true) {
+      let val = parseInt(rawVal, 10);
+      if (Number.isNaN(val)) {
+        if (!shouldSync) return;
+        val = appState.limits.light;
+      }
+      val = Math.max(0, Math.min(400, val));
+
+      appState.limits.light = val;
+      const inputEl = document.getElementById("input-light");
+      if (inputEl && document.activeElement !== inputEl) {
+        inputEl.value = val;
+      } else if (inputEl && shouldSync) {
+        inputEl.value = val;
+      }
+
+      highlightLightPreset(val);
+      renderAllCharts();
+      saveState();
+
+      if (shouldSync) {
+        const adcValue = Math.round((val / 400) * 4095);
+        syncThresholdToBlynk("Luz", appState.pins.light, adcValue, `${val}`);
+      }
+    }
+
+    function stepLightLimit(delta) {
+      updateLightLimit(appState.limits.light + delta, true);
+    }
+
+    function applyLightPercentPreset(percent) {
+      const computed = Math.round((percent / 100) * 400);
+      updateLightLimit(computed, true);
+    }
+
+    function highlightLightPreset(val) {
+      document.querySelectorAll(".preset-light-btn").forEach((btn) => {
+        const percent = parseInt(btn.dataset.lightPreset, 10);
+        const expected = Math.round((percent / 100) * 400);
+        if (expected === val) {
+          btn.classList.remove("bg-[#EAEAEA]", "text-gray-800");
+          btn.classList.add("bg-[#5E35B1]", "text-white", "shadow-xs");
+        } else {
+          btn.classList.remove("bg-[#5E35B1]", "text-white", "shadow-xs");
+          btn.classList.add("bg-[#EAEAEA]", "text-gray-800");
+        }
+      });
+    }
+
+    function syncThresholdToBlynk(sensorLabel, virtualPin, adcValue, displayText) {
+      clearTimeout(blynkSyncTimeout);
+      blynkSyncTimeout = setTimeout(async () => {
+        if (appState.mode === "blynk" && appState.blynkToken.trim().length > 0) {
+          const token = encodeURIComponent(appState.blynkToken.trim());
+          const pin = encodeURIComponent(virtualPin.trim());
+          const url = `https://blynk.cloud/external/api/update?token=${token}&${pin}=${adcValue}`;
+
+          try {
+            const response = await fetch(url);
+            if (response.ok) {
+              showToast(`Blynk (${pin}): Limite de ${sensorLabel} ajustado para ${displayText} (ADC ${adcValue}).`, "success");
+            } else {
+              showToast(`Erro Blynk (${response.status}): Verifique o Auth Token ou o pino ${pin}.`, "error");
+            }
+          } catch (err) {
+            showToast(`Falha de rede ao enviar para Blynk Cloud (${pin}).`, "error");
+          }
+        } else {
+          showToast(`Limite de ${sensorLabel} definido para ${displayText} (Simulado • ${virtualPin}=${adcValue}).`, "info");
+        }
+      }, 220);
+    }
+
+    function updateCardStatusSubtitles() {
+      const latestRain = sensorSeries.rain.values[sensorSeries.rain.values.length - 1];
+      const latestHum = sensorSeries.humidity.values[sensorSeries.humidity.values.length - 1];
+      const latestGas = sensorSeries.gas.values[sensorSeries.gas.values.length - 1];
+      const latestLight = sensorSeries.light.values[sensorSeries.light.values.length - 1];
+
+      // Status do Sensor de Chuva (usa leitura real ADC do V0 quando conectado ao Blynk)
+      const rainSubEl = document.getElementById("statusSubtitle-rain");
+      if (appState.mode === "blynk" && latestRawRainAdc !== null) {
+        const isRaining = latestRawRainAdc > 1500;
+        rainSubEl.innerHTML = isRaining
+          ? `<span class="text-blue-700 font-semibold">Chuva detectada (ADC ${latestRawRainAdc}) • Relé Telhado ATIVO</span>`
+          : `Seco (ADC ${latestRawRainAdc} / Gatilho 1500) • Relé Telhado em espera`;
+      } else {
+        const rainActive = latestRain > appState.limits.rain;
+        rainSubEl.innerHTML = rainActive
+          ? `<span class="text-blue-700 font-semibold">Chuva forte (${latestRain.toFixed(1)}) • Relé Telhado ATIVO</span>`
+          : `Atual: ${latestRain.toFixed(1)} • Relé Telhado em espera`;
+      }
+
+      const humActive = latestHum >= appState.limits.humidity;
+      const gasActive = latestGas >= appState.limits.gas;
+      const lightActive = latestLight <= appState.limits.light;
+
+      document.getElementById("statusSubtitle-humidity").innerHTML = humActive
+        ? `<span class="text-red-600 font-semibold">Atual: ${Math.round(latestHum)}% ≥ ${appState.limits.humidity}% • Relé Rega ATIVO</span>`
+        : `Atual: ${Math.round(latestHum)}% • Limite: ${appState.limits.humidity}% • Relé em espera`;
+
+      document.getElementById("statusSubtitle-gas").innerHTML = gasActive
+        ? `<span class="text-red-600 font-semibold">Alerta Gás (${Math.round(latestGas)}) • Buzzer/Sprinkler ATIVO</span>`
+        : `Atual: ${Math.round(latestGas)} • Buzzer/Sprinkler normal`;
+
+      document.getElementById("statusSubtitle-light").innerHTML = lightActive
+        ? `<span class="text-emerald-700 font-semibold">Atual: ${Math.round(latestLight)} ≤ ${appState.limits.light} • Relé Luz ATIVA</span>`
+        : `Atual: ${Math.round(latestLight)} • Limite: ${appState.limits.light} • Relé em espera`;
+    }
+
+    // -----------------------------------------------------------------------
+    // EDIÇÃO DO NOME DA RESIDÊNCIA NO CABEÇALHO
+    // -----------------------------------------------------------------------
+    function startInlineResidenceEdit() {
+      const btn = document.getElementById("residenceNameTrigger");
+      const input = document.getElementById("residenceNameInlineInput");
+      input.value = appState.residenceName;
+      btn.classList.add("hidden");
+      input.classList.remove("hidden");
+      input.focus();
+      input.select();
+    }
+
+    function handleInlineResidenceKey(event) {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        commitInlineResidenceEdit();
+      } else if (event.key === "Escape") {
+        const btn = document.getElementById("residenceNameTrigger");
+        const input = document.getElementById("residenceNameInlineInput");
+        input.classList.add("hidden");
+        btn.classList.remove("hidden");
+      }
+    }
+
+    function commitInlineResidenceEdit() {
+      const btn = document.getElementById("residenceNameTrigger");
+      const input = document.getElementById("residenceNameInlineInput");
+      const newName = input.value.trim() || "Nome da Residência";
+      appState.residenceName = newName;
+      btn.textContent = newName;
+      input.classList.add("hidden");
+      btn.classList.remove("hidden");
+      saveState();
+      showToast(`Residência atualizada: "${newName}"`, "info");
+    }
+
+    // -----------------------------------------------------------------------
+    // MODAL DE PERFIL E CONFIGURAÇÃO BLYNK CLOUD
+    // -----------------------------------------------------------------------
+    let tempModalMode = appState.mode;
+
+    function openProfileModal() {
+      document.getElementById("modalResidenceName").value = appState.residenceName;
+      document.getElementById("modalBlynkToken").value = appState.blynkToken;
+      document.getElementById("pinRain").value = appState.pins.rain;
+      document.getElementById("pinHumidity").value = appState.pins.humidity;
+      document.getElementById("pinLight").value = appState.pins.light;
+      document.getElementById("pinGas").value = appState.pins.gas;
+      document.getElementById("liveFeedToggle").checked = appState.liveFeed;
+
+      selectOperationMode(appState.mode);
+      document.getElementById("profileModal").classList.remove("hidden");
+    }
+
+    function closeProfileModal() {
+      document.getElementById("profileModal").classList.add("hidden");
+    }
+
+    function selectOperationMode(mode) {
+      tempModalMode = mode;
+      const demoBtn = document.getElementById("modeDemoBtn");
+      const blynkBtn = document.getElementById("modeBlynkBtn");
+
+      if (mode === "demo") {
+        demoBtn.className = "flex items-center gap-2.5 p-3 rounded-xl border-2 border-[#5E35B1] bg-purple-50/60 text-left transition";
+        blynkBtn.className = "flex items-center gap-2.5 p-3 rounded-xl border border-gray-200 hover:border-gray-300 text-left transition";
+      } else {
+        blynkBtn.className = "flex items-center gap-2.5 p-3 rounded-xl border-2 border-[#5E35B1] bg-purple-50/60 text-left transition";
+        demoBtn.className = "flex items-center gap-2.5 p-3 rounded-xl border border-gray-200 hover:border-gray-300 text-left transition";
+        // Ativa automaticamente a leitura ao vivo ao escolher Modo Blynk Cloud
+        document.getElementById("liveFeedToggle").checked = true;
+      }
+    }
+
+    function toggleTokenVisibility() {
+      const input = document.getElementById("modalBlynkToken");
+      const btn = document.getElementById("toggleTokenBtn");
+      if (input.type === "password") {
+        input.type = "text";
+        btn.textContent = "Ocultar";
+      } else {
+        input.type = "password";
+        btn.textContent = "Mostrar";
+      }
+    }
+
+    function saveProfileSettings() {
+      const newName = document.getElementById("modalResidenceName").value.trim() || "Nome da Residência";
+      const newToken = document.getElementById("modalBlynkToken").value.trim();
+
+      if (tempModalMode === "blynk" && !newToken) {
+        showToast("Insira o Blynk Auth Token para ativar o Modo Blynk Cloud.", "error");
+        document.getElementById("modalBlynkToken").focus();
+        return;
+      }
+
+      appState.residenceName = newName;
+      appState.mode = tempModalMode;
+      appState.blynkToken = newToken;
+      appState.pins.rain = (document.getElementById("pinRain").value.trim() || "V0").toUpperCase();
+      appState.pins.humidity = (document.getElementById("pinHumidity").value.trim() || "V1").toUpperCase();
+      appState.pins.light = (document.getElementById("pinLight").value.trim() || "V2").toUpperCase();
+      appState.pins.gas = (document.getElementById("pinGas").value.trim() || "V3").toUpperCase();
+      appState.liveFeed = document.getElementById("liveFeedToggle").checked;
+
+      saveState();
+      applyHeaderUI();
+      setupLiveFeed();
+      closeProfileModal();
+
+      if (appState.mode === "blynk") {
+        showToast("Conectado ao Blynk Cloud! Lendo sensor de chuva (V0) em tempo real.", "success");
+      } else {
+        latestRawRainAdc = null;
+        renderAllCharts();
+        showToast("Configurações salvas em Modo Demonstração.", "info");
+      }
+    }
+
+    function resetAllDefaults() {
+      appState = JSON.parse(JSON.stringify(DEFAULT_STATE));
+      latestRawRainAdc = null;
+      saveState();
+      applyHeaderUI();
+      document.getElementById("input-humidity").value = appState.limits.humidity;
+      document.getElementById("input-light").value = appState.limits.light;
+      highlightHumidityPreset(appState.limits.humidity);
+      highlightLightPreset(appState.limits.light);
+      renderAllCharts();
+      setupLiveFeed();
+      closeProfileModal();
+      showToast("Todos os parâmetros foram restaurados para o padrão.", "info");
+    }
+
+    function applyHeaderUI() {
+      document.getElementById("residenceNameTrigger").textContent = appState.residenceName;
+      const dot = document.getElementById("connectionDot");
+      const label = document.getElementById("connectionLabel");
+
+      if (appState.mode === "blynk" && appState.blynkToken) {
+        dot.className = "w-2 h-2 rounded-full bg-green-300 animate-pulse";
+        label.textContent = "Blynk Cloud";
+      } else {
+        dot.className = "w-2 h-2 rounded-full bg-amber-300";
+        label.textContent = "Modo Simulado";
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // MODAL DE CONFIGURAÇÕES INDIVIDUAIS DE CADA SENSOR (ENGRENAGEM)
+    // -----------------------------------------------------------------------
+    function openSensorModal(sensorKey) {
+      activeSensorKey = sensorKey;
+      const titleEl = document.getElementById("sensorModalTitle");
+      const subEl = document.getElementById("sensorModalSubtitle");
+      const bodyEl = document.getElementById("sensorModalBody");
+
+      const rainActiveNow = (appState.mode === "blynk" && latestRawRainAdc !== null)
+        ? latestRawRainAdc > 1500
+        : sensorSeries.rain.values[sensorSeries.rain.values.length - 1] > appState.limits.rain;
+
+      const meta = {
+        rain: {
+          title: "Sensor de Chuva",
+          subtitle: "Detecção automática fixa (Gatilho ADC 1500 na ESP32)",
+          pin: appState.pins.rain,
+          limit: 1500,
+          min: 0,
+          max: 4095,
+          unit: " ADC",
+          actuator: "Interface a Relé (Telhado / Varal)",
+          isActive: rainActiveNow,
+          readOnlyLimit: true
+        },
+        humidity: {
+          title: "Sensor de Humidade",
+          subtitle: "Controla a irrigação automática das plantas",
+          pin: appState.pins.humidity,
+          limit: appState.limits.humidity,
+          min: 0,
+          max: 100,
+          unit: "%",
+          actuator: "Interface a Relé (Válvula de Rega)",
+          isActive: sensorSeries.humidity.values[sensorSeries.humidity.values.length - 1] >= appState.limits.humidity,
+          readOnlyLimit: false
+        },
+        gas: {
+          title: "Sensor de Gás",
+          subtitle: "Segurança contra fumaça e vazamento de gás",
+          pin: appState.pins.gas,
+          limit: appState.limits.gas,
+          min: 0,
+          max: 150,
+          unit: "",
+          actuator: "Buzzer de Alerta / Sprinkler",
+          isActive: sensorSeries.gas.values[sensorSeries.gas.values.length - 1] >= appState.limits.gas,
+          readOnlyLimit: false
+        },
+        light: {
+          title: "Sensor de Luz",
+          subtitle: "Acende/apaga iluminação por luminosidade e horário",
+          pin: appState.pins.light,
+          limit: appState.limits.light,
+          min: 0,
+          max: 400,
+          unit: "",
+          actuator: "Interface a Relé (Iluminação)",
+          isActive: sensorSeries.light.values[sensorSeries.light.values.length - 1] <= appState.limits.light,
+          readOnlyLimit: false
+        }
+      }[sensorKey];
+
+      titleEl.textContent = meta.title;
+      subEl.textContent = meta.subtitle;
+
+      let extraScheduleHtml = "";
+      if (sensorKey === "light") {
+        extraScheduleHtml = `
+          <div class="p-3.5 rounded-xl bg-purple-50/70 border border-purple-100 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-gray-800">Janela de Horário Permitida</span>
+              <input id="sensorScheduleEnabled" type="checkbox" ${appState.lightSchedule.enabled ? "checked" : ""} class="rounded text-[#5E35B1] focus:ring-[#5E35B1]" />
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[11px] text-gray-500 mb-1">Início (Noite)</label>
+                <input id="sensorScheduleStart" type="time" value="${appState.lightSchedule.start}" class="w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-medium" />
+              </div>
+              <div>
+                <label class="block text-[11px] text-gray-500 mb-1">Término (Manhã)</label>
+                <input id="sensorScheduleEnd" type="time" value="${appState.lightSchedule.end}" class="w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-medium" />
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      bodyEl.innerHTML = `
+        <div class="flex items-center justify-between p-3.5 rounded-xl bg-gray-50 border border-gray-200">
+          <div>
+            <div class="text-xs text-gray-500">Atuador Vinculado</div>
+            <div class="text-sm font-semibold text-gray-900">${meta.actuator}</div>
+          </div>
+          <span class="px-2.5 py-1 rounded-full text-xs font-semibold ${meta.isActive ? "bg-emerald-100 text-emerald-800" : "bg-gray-200 text-gray-700"}">
+            ${meta.isActive ? "ACIONADO" : "EM ESPERA"}
+          </span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="sensorModalPin" class="block text-xs font-semibold text-gray-700 mb-1">Pino Virtual Blynk</label>
+            <input id="sensorModalPin" type="text" value="${meta.pin}" class="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm font-mono font-semibold uppercase focus:outline-none focus:border-[#5E35B1]" />
+          </div>
+          <div>
+            <label for="sensorModalLimit" class="block text-xs font-semibold text-gray-700 mb-1">Limite de Gatilho (${meta.min}–${meta.max}${meta.unit})</label>
+            <input id="sensorModalLimit" type="number" min="${meta.min}" max="${meta.max}" value="${meta.limit}" ${meta.readOnlyLimit ? "disabled" : ""} class="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm font-semibold focus:outline-none focus:border-[#5E35B1] disabled:bg-gray-100 disabled:text-gray-500" />
+          </div>
+        </div>
+
+        ${extraScheduleHtml}
+      `;
+
+      document.getElementById("sensorModal").classList.remove("hidden");
+    }
+
+    function closeSensorModal() {
+      document.getElementById("sensorModal").classList.add("hidden");
+      activeSensorKey = null;
+    }
+
+    function saveSensorModalSettings() {
+      if (!activeSensorKey) return;
+
+      const pinVal = (document.getElementById("sensorModalPin").value.trim() || appState.pins[activeSensorKey]).toUpperCase();
+      const limitInput = parseInt(document.getElementById("sensorModalLimit").value, 10);
+
+      appState.pins[activeSensorKey] = pinVal;
+
+      if (activeSensorKey === "humidity") {
+        updateHumidityLimit(limitInput, true);
+      } else if (activeSensorKey === "light") {
+        appState.lightSchedule.enabled = document.getElementById("sensorScheduleEnabled").checked;
+        appState.lightSchedule.start = document.getElementById("sensorScheduleStart").value || "18:00";
+        appState.lightSchedule.end = document.getElementById("sensorScheduleEnd").value || "06:00";
+        updateLightLimit(limitInput, true);
+      } else if (activeSensorKey === "rain") {
+        // Sensor de chuva apenas lê V0 em tempo real (gatilho fixo em 1500 na ESP32)
+        setupLiveFeed();
+        showToast(`Sensor de Chuva vinculado à leitura em tempo real (${pinVal}).`, "info");
+      } else if (activeSensorKey === "gas") {
+        const clamped = Math.max(0, Math.min(150, Number.isNaN(limitInput) ? 95 : limitInput));
+        appState.limits.gas = clamped;
+        const adc = Math.round((clamped / 150) * 4095);
+        syncThresholdToBlynk("Gás", pinVal, adc, `${clamped}`);
+      }
+
+      saveState();
+      renderAllCharts();
+      closeSensorModal();
+    }
+
+    // -----------------------------------------------------------------------
+    // ATUALIZAÇÃO PERIÓDICA AO VIVO (LEITURA BLYNK /GET OU SIMULAÇÃO LOCAL)
+    // -----------------------------------------------------------------------
+    async function fetchRealSensorsFromBlynk() {
+      if (appState.mode !== "blynk" || !appState.blynkToken.trim()) return;
+
+      const token = encodeURIComponent(appState.blynkToken.trim());
+      const pinRain = encodeURIComponent((appState.pins.rain || "V0").trim());
+
+      try {
+        const response = await fetch(`https://blynk.cloud/external/api/get?token=${token}&${pinRain}`);
+        if (!response.ok) return;
+
+        const rawText = await response.text();
+        const rawAdc = Number(rawText);
+
+        if (!Number.isNaN(rawAdc)) {
+          latestRawRainAdc = Math.max(0, Math.min(4095, Math.round(rawAdc)));
+          // Converte a escala ADC da ESP32 (0..4095) para a escala visual do gráfico (0..20)
+          const scaledRain = +((latestRawRainAdc / 4095) * 20).toFixed(1);
+
+          sensorSeries.rain.values.shift();
+          sensorSeries.rain.values.push(scaledRain);
+
+          renderAllCharts();
+        }
+      } catch (err) {
+        console.error("Erro ao consultar leitura do Blynk:", err);
+      }
+    }
+
+    function setupLiveFeed() {
+      if (liveIntervalId) {
+        clearInterval(liveIntervalId);
+        liveIntervalId = null;
+      }
+      if (!appState.liveFeed) return;
+
+      // Modo Real (Blynk Cloud): busca leitura do sensor de chuva (V0) a cada 1,5s
+      if (appState.mode === "blynk" && appState.blynkToken.trim().length > 0) {
+        fetchRealSensorsFromBlynk();
+        liveIntervalId = setInterval(fetchRealSensorsFromBlynk, 1500);
+        return;
+      }
+
+      // Modo Demonstração: variação simulada local
+      liveIntervalId = setInterval(() => {
+        const pushNext = (arr, min, max, delta) => {
+          const last = arr[arr.length - 1];
+          const next = Math.max(min, Math.min(max, +(last + (Math.random() - 0.48) * delta).toFixed(1)));
+          arr.shift();
+          arr.push(next);
+        };
+
+        pushNext(sensorSeries.rain.values, 0, 20, 2.2);
+        pushNext(sensorSeries.humidity.values, 15, 95, 3.5);
+        pushNext(sensorSeries.gas.values, 5, 145, 12);
+        pushNext(sensorSeries.light.values, 20, 390, 18);
+
+        renderAllCharts();
+      }, 3000);
+    }
+
+    // -----------------------------------------------------------------------
+    // SISTEMA DE NOTIFICAÇÃO TOAST (SEM ALERT())
+    // -----------------------------------------------------------------------
+    function showToast(message, type = "info") {
+      const container = document.getElementById("toastContainer");
+      const toast = document.createElement("div");
+
+      const styles = {
+        success: "bg-emerald-900 text-white border-emerald-700",
+        error: "bg-red-900 text-white border-red-700",
+        info: "bg-gray-900 text-white border-gray-700"
+      };
+
+      toast.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-lg text-xs sm:text-sm font-medium flex items-center gap-2.5 animate-modal ${styles[type] || styles.info}`;
+      toast.innerHTML = `
+        <span class="w-2 h-2 rounded-full shrink-0 ${type === "success" ? "bg-emerald-400" : type === "error" ? "bg-red-400" : "bg-purple-400"}"></span>
+        <span>${message}</span>
+      `;
+
+      container.appendChild(toast);
+
+      setTimeout(() => {
+        toast.style.opacity = "0";
+        toast.style.transform = "translateY(6px)";
+        toast.style.transition = "all 0.2s ease";
+        setTimeout(() => toast.remove(), 220);
+      }, 3200);
+    }
+
+    // -----------------------------------------------------------------------
+    // INICIALIZAÇÃO DA PÁGINA
+    // -----------------------------------------------------------------------
+    window.addEventListener("DOMContentLoaded", () => {
+      applyHeaderUI();
+
+      document.getElementById("input-humidity").value = appState.limits.humidity;
+      document.getElementById("input-light").value = appState.limits.light;
+
+      highlightHumidityPreset(appState.limits.humidity);
+      highlightLightPreset(appState.limits.light);
+      renderAllCharts();
+      setupLiveFeed();
+    });
+  </script>
+</body>
+</html>
