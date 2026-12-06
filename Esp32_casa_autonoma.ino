@@ -1,7 +1,7 @@
 // Credenciais geradas no painel do Blynk (devem ficar no topo do código)
-#define BLYNK_TEMPLATE_ID "TMPL2TKpAn02w"
-#define BLYNK_TEMPLATE_NAME "Casa Autonoma"
-#define BLYNK_AUTH_TOKEN "pkdS3d6KpdafbY3GeAwdGby1XgEq2zTd"
+#define BLYNK_TEMPLATE_ID "seu_id_blynk"
+#define BLYNK_TEMPLATE_NAME "seu_template"
+#define BLYNK_AUTH_TOKEN "seu_token"
 
 #define BLYNK_PRINT Serial
 
@@ -10,8 +10,8 @@
 #include <BlynkSimpleEsp32.h>
 
 // Dados da sua rede Wi-Fi (precisa ser 2.4 GHz)
-const char* ssid = "Galaxy A35 5G 025A";
-const char* pass = "aemu24jmknvqqav";
+const char* ssid = "nome_internet";
+const char* pass = "senha_internet";
 
 // ---------------------------------------------------------
 // DEFINIÇÃO DE PINOS
