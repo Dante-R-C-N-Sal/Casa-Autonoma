@@ -66,7 +66,7 @@ A comunicação entre o hardware e a página web ocorre de forma assíncrona atr
 ```
 
 Imagem o Hardware:
-<img width="899" height="1599" alt="WhatsApp Image 2026-12-08 at 15 55 30" src="https://github.com/user-attachments/assets/62d6a887-5611-44cd-a0f1-55a8a6149c5d" />
+<img width="899" height="1599" alt="WhatsApp Image 2026-12-08 at 16 58 31" src="https://github.com/user-attachments/assets/b99d323d-c11f-4b9d-a928-9975a40d6d9c" />
 
 
 ---
