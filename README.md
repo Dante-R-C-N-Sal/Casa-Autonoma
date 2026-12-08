@@ -167,10 +167,3 @@ Imagem o Hardware:
 Durante o desenvolvimento, foram realizados os seguintes testes de integração ponta a ponta:
 * **Calibração da Leitura do Sensor de Chuva:** Validou-se que a leitura analógica (`analogRead(32)`) é mais confiável que a leitura digital (`INPUT_PULLDOWN`) para água comum, pois a condutividade da água gera tensões intermediárias que ultrapassam o gatilho `ADC > 1500` sem necessariamente atingir o limiar lógico alto de `2.5 V`.
 * **Sincronização Bidirecional:** Ao umedecer as trilhas do sensor de chuva, o LED interno da ESP32 (`GPIO 2`) acende imediatamente e o gráfico de **Intensidade da Chuva** na interface web atualiza em até `1,5 s` com o status `Chuva detectada • Relé Telhado ATIVO`.
-
----
-
-## 👤 Autor
-
-* **[Seu Nome Completo]** — Engenharia de Computação
-* GitHub: [@seu-usuario](https://github.com/seu-usuario)
